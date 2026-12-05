@@ -11,17 +11,19 @@ function createAddon({ publicUrl = process.env.PUBLIC_URL || "https://gtv-d1pm.o
   }
   const providers = {
     cam4: require("./cam4")(PUBLIC_URL),
-    stripchat: require("./stripchat")(PUBLIC_URL)
+    stripchat: require("./stripchat")(PUBLIC_URL),
+    chaturbate: require("./chaturbate")(PUBLIC_URL)
   };
   const manifest = {
-    id: "community.gtv", version: "1.0.0", name: "G-TV",
-    description: "CAM4 e Stripchat · Câmeras masculinas do Brasil · Conteúdo adulto 18+",
+    id: "community.gtv", version: "1.5.2", name: "G-TV",
+    description: "CAM4, Stripchat e Chaturbate (todos os países) · Câmeras masculinas · Conteúdo adulto 18+",
     logo: PUBLIC_URL + "/logo.png",
     resources: ["catalog", "meta", "stream"], types: ["tv"],
-    idPrefixes: ["cam4:", "stripchat:"],
+    idPrefixes: ["cam4:", "stripchat:", "chaturbate:"],
     catalogs: [
-      { type: "tv", id: "cam4br", name: "CAM4 Brasil - G-TV", extra: [{ name: "search" }, { name: "skip" }] },
-      { type: "tv", id: "stripchatbr", name: "Stripchat Brasil - G-TV", extra: [{ name: "search" }, { name: "skip" }] }
+      { type: "tv", id: "cam4", name: "Cam4", extra: [{ name: "genre", options: providers.cam4.genreOptions }, { name: "search" }, { name: "skip" }] },
+      { type: "tv", id: "stripchat", name: "Stripchat", extra: [{ name: "genre", options: providers.stripchat.genreOptions }, { name: "search" }, { name: "skip" }] },
+      { type: "tv", id: "chaturbate", name: "Chaturbate", extra: [{ name: "genre", options: providers.chaturbate.genreOptions }, { name: "search" }, { name: "skip" }] }
     ],
     behaviorHints: { adult: true }
   };
@@ -30,7 +32,7 @@ function createAddon({ publicUrl = process.env.PUBLIC_URL || "https://gtv-d1pm.o
   const handlers = {
     catalog: async args => {
       if (args.type !== "tv") return { metas: [] };
-      const provider = args.id === "cam4br" ? providers.cam4 : args.id === "stripchatbr" ? providers.stripchat : null;
+      const provider = providers[args.id];
       return provider ? provider.catalog(args) : { metas: [] };
     },
     meta: async args => {
@@ -61,6 +63,7 @@ function createAddon({ publicUrl = process.env.PUBLIC_URL || "https://gtv-d1pm.o
   app.get("/health", (req, res) => res.json({ ok: true, addon: "G-TV" }));
   app.use("/cam4", providers.cam4.router);
   app.use("/stripchat", providers.stripchat.router);
+  app.use("/chaturbate", providers.chaturbate.router);
   app.use(getRouter(builder.getInterface()));
   return { app, manifest, handlers };
 }

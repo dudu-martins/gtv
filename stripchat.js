@@ -1,4 +1,15 @@
 const express = require("express");
+const COUNTRIES = require("./stripchat-countries");
+const COUNTRY_BY_NAME = new Map(COUNTRIES.map(c => [c.name.toLowerCase(), c.code]));
+const COUNTRY_BY_CODE = new Map(COUNTRIES.map(c => [c.code, c.name]));
+// Regiões do filtro do site ("Países e idiomas"): agrupam os países da região.
+// O site marca a região por tag no modelo; aqui o filtro usa o país informado
+// pelo modelo, então a região é o conjunto dos países daquela região.
+const REGION_CODES = {
+  "caribenho": ["ag", "ai", "aw", "bb", "bl", "bq", "bs", "cu", "cw", "dm", "do", "gd", "gp", "ht", "jm", "kn", "ky", "lc", "mq", "ms", "pr", "sx", "tc", "tt", "vc", "vg", "vi"],
+  "centro-americano": ["bz", "cr", "gt", "hn", "ni", "pa", "sv"]
+};
+const GENRE_OPTIONS = [...COUNTRIES.map(c => c.name), "Caribenho", "Centro-americano", "Indefinido"];
 module.exports = function createStripchat(PUBLIC_URL) {
   const handlers = {};
   const builder = {
@@ -12,7 +23,234 @@ const UA =
 const PREFIX = "stripchat:";
 const CACHE_MS = 60000;
 const PAGE_SIZE = 80;
-const MAX_PAGES = 8;
+// A API só devolve modelos até offset 1040 (14 páginas x 80); acima disso vem vazio.
+const MAX_PAGES = 14;
+
+// Resolve o valor do extra "genre" do Stremio: país (nome ou código ISO),
+// região (Caribenho / Centro-americano) ou "Indefinido" (sem país informado).
+// Retorna null quando o valor não corresponde a nenhuma opção.
+function genreFilter(genre) {
+  if (typeof genre !== "string") return null;
+  const value = genre.trim().toLowerCase();
+  if (!value) return null;
+  if (value === "indefinido") return { type: "undefined" };
+  if (REGION_CODES[value]) return { type: "region", codes: REGION_CODES[value] };
+  if (COUNTRY_BY_NAME.has(value)) return { type: "country", code: COUNTRY_BY_NAME.get(value) };
+  if (/^[a-z]{2}$/.test(value) && COUNTRY_BY_CODE.has(value)) return { type: "country", code: value };
+  return null;
+}
+
+// ========== BIO (tela de detalhes) ==========
+// Os campos da bio vêm do /cam do modelo (age, languages, bodyType,
+// ethnicity, interests, description, favoritedCount...). São códigos
+// em inglês ("bodyTypeAverage", "ethnicityLatino") — os mapas abaixo
+// traduzem os mais comuns; o resto vira texto legível.
+const langNames = new Intl.DisplayNames(["pt-BR"], { type: "language" });
+function nomeIdioma(code) {
+  if (typeof code !== "string" || !code.trim()) return null;
+  const c = code.trim().toLowerCase();
+  let nome = null;
+  if (c.length === 2) {
+    try { nome = langNames.of(c); } catch { nome = c.toUpperCase(); }
+  } else {
+    nome = c;
+  }
+  return nome ? nome.charAt(0).toUpperCase() + nome.slice(1) : null;
+}
+function idiomasTexto(list) {
+  if (!Array.isArray(list) || !list.length) return null;
+  const nomes = list.map(nomeIdioma).filter(Boolean);
+  return nomes.length ? nomes.join(", ") : null;
+}
+function prettify(s) {
+  return String(s).replace(/-/g, " ").replace(/_/g, " ")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/\b\w/g, c => c.toUpperCase()).trim();
+}
+function rotulo(mapa, code) {
+  if (!code) return null;
+  if (mapa[code]) return mapa[code];
+  // Chaves de interesses/atividades são minúsculas com hífen ou
+  // espaço ("doggy-style", "Family Vacation") — normaliza antes
+  // de procurar no mapa.
+  const chave = String(code).replace(/[_-]/g, " ").toLowerCase();
+  if (mapa[chave]) return mapa[chave];
+  // Códigos de enum em camelCase ("doRimming", "bodyTypeThin"): tira
+  // o prefixo só quando vem letra maiúscula depois — senão palavras
+  // como "doggy-style" perderiam o "do" ("Ggy Style").
+  const limpo = String(code).replace(/^(interestedIn|bodyType|ethnicity|hairColor|eyeColor|do)(?=[A-Z])/, "");
+  return prettify(limpo) || null;
+}
+function listaRotulos(list, mapa) {
+  if (!Array.isArray(list) || !list.length) return null;
+  const out = list.map(x => rotulo(mapa, x)).filter(Boolean);
+  return out.length ? out.join(", ") : null;
+}
+const INTERESTED_IN = { interestedInEverybody: "Todos", interestedInMen: "Homens", interestedInWomen: "Mulheres", interestedInCouples: "Casais", interestedInTrans: "Trans" };
+const BODY_TYPE = { bodyTypeAverage: "Mediano", bodyTypeAthletic: "Atlético", bodyTypeSlim: "Magro", bodyTypeSkinny: "Magro", bodyTypeThin: "Esbelto", bodyTypeMuscular: "Musculoso", bodyTypeCurvy: "Curvilíneo", bodyTypeBBW: "BBW", bodyTypeChubby: "Gordinho", bodyTypePetite: "Pequeno", bodyTypeFat: "Gordo" };
+const ETHNICITY = { ethnicityLatino: "Latino", ethnicityCaucasian: "Branco", ethnicityBlack: "Negro", ethnicityAsian: "Asiático", ethnicityMiddleEastern: "Oriente Médio", ethnicityIndian: "Indiano", ethnicityMixed: "Misto", ethnicityOther: "Outra" };
+const HAIR_COLOR = { hairColorBlack: "Preto", hairColorBrown: "Castanho", hairColorBlonde: "Loiro", hairColorRed: "Ruivo", hairColorGrey: "Cinza", hairColorBald: "Careca" };
+const EYE_COLOR = { eyeColorBrown: "Castanho", eyeColorBlack: "Preto", eyeColorBlue: "Azul", eyeColorGreen: "Verde", eyeColorHazel: "Avelã", eyeColorGrey: "Cinza" };
+const INTERESTS = { gym: "Academia", bars: "Bares", boxing: "Boxe", "video-games": "Videogames", tv: "Ver TV", music: "Música", dance: "Dança", dancing: "Dança", travel: "Viagens", cooking: "Cozinhar", reading: "Leitura", sports: "Esportes", movies: "Filmes", gaming: "Jogos", photography: "Fotografia", fashion: "Moda", action: "Ação", adventure: "Aventura", anime: "Anime", barbeque: "Churrasco", beach: "Praia", camping: "Camping", "doggy style": "De quatro", domination: "Dominação", "family vacation": "Férias em família", hiking: "Trilha", mountaineering: "Montanhismo", acting: "Atuação", anal: "Anal", bdsm: "BDSM", deepthroat: "Deepthroat", "dirty talk": "Dirty talk", "foreign languages": "Idiomas estrangeiros", "group sex": "Sexo em grupo", parties: "Festas", submission: "Submissão", techno: "Techno", videomaking: "Fazer vídeos", "role-playing": "Roleplay", "oil-show": "Óleo", "foot-fetish": "Fetiche por pés", "rim-job": "Rimming", "double-penetration": "Dupla penetração", "cum-play": "Brincar com porra", "69": "69" };
+const ACTIVITIES = { doEjaculation: "Ejaculação", doCumshot: "Cumshot", doMasturbation: "Masturbação", doOrgasm: "Orgasmo", doHandjob: "Handjob", doHardcore: "Hardcore", doAnal: "Anal", doSquirt: "Squirt", doFisting: "Fisting", doDeepthroat: "Deepthroat", doDeepThroat: "Deepthroat", doFootjob: "Footjob", doStriptease: "Striptease", doOilshow: "Óleo", doJerkOffInstruction: "Instruções de punheta", doRoleplay: "Roleplay", doDomination: "Dominação", doSpanking: "Spanking", doTwerk: "Twerk", doDildo: "Dildo", doDildoOrVibrator: "Dildo ou vibrador", doToys: "Brinquedos", doRimming: "Rimming", doDoublePenetration: "Dupla penetração", doHumiliation: "Humilhação", doCumPlay: "Brincar com porra", doBlowjob: "Boquete", do69Position: "69", doFootFetish: "Fetiche por pés", doSmoking: "Fumar", doDancing: "Dançar", doSinging: "Cantar", doCreamPie: "Cream pie", doKissing: "Beijo", doFingering: "Dedada", doFacial: "Facial", doStrip: "Strip", doCam2Cam: "Cam2cam" };
+
+// Bio do modelo, com cache de 5 min por usuário (a meta é aberta
+// várias vezes seguidas e o Stremio ainda testa o addon 2x por play).
+const bioCache = new Map();
+const BIO_CACHE_MS = 300000;
+async function fetchBio(usuario) {
+  const key = usuario.toLowerCase();
+  const cached = bioCache.get(key);
+  if (cached && Date.now() - cached.t < BIO_CACHE_MS) return cached.bio;
+  // O /cam por id falha em algumas contas (ex.: casal/grupo, como
+  // Bad_BoysW) — aí tenta o /cam por username, o mesmo fallback que
+  // o resolveStreamName já usa. Aceita os formatos de resposta
+  // user.user, cam.user, user e cam.
+  const extrair = (camData) =>
+    camData?.user?.user || camData?.cam?.user || camData?.user || camData?.cam || null;
+  const guardar = (bio) => {
+    if (!bio) return null;
+    bioCache.set(key, { bio, t: Date.now() });
+    return bio;
+  };
+  // 1) /cam por id.
+  try {
+    const userData = await getJson(
+      "https://stripchat.com/api/front/users/user-ids/" + encodeURIComponent(usuario)
+    );
+    if (userData?.id) {
+      try {
+        const bio = extrair(
+          await getJson(
+            "https://stripchat.com/api/front/v2/models/" + userData.id + "/cam"
+          )
+        );
+        if (bio) return guardar(bio);
+      } catch (e) {
+        console.error("[Stripchat bio]", usuario, "por id falhou:", e.message, "— tentando por username");
+      }
+    }
+  } catch (e) {
+    console.error("[Stripchat bio]", usuario, "user-ids falhou:", e.message);
+  }
+  // 2) /cam por username.
+  try {
+    const bio = extrair(
+      await getJson(
+        "https://stripchat.com/api/front/v2/models/username/" + encodeURIComponent(usuario) + "/cam"
+      )
+    );
+    if (bio) return guardar(bio);
+  } catch (e) {
+    console.error("[Stripchat bio]", usuario, "por username falhou:", e.message, "— tentando a página do perfil");
+  }
+  // 3) Página pública do perfil: o /cam dá HTTP 403 em algumas redes
+  // (IP sinalizado), mas a página costuma abrir — a bio vem embutida
+  // no window.__PRELOADED_STATE__ (viewCam.model), com os mesmos campos.
+  try {
+    const bio = await fetchBioHtml(usuario);
+    if (bio) return guardar(bio);
+  } catch (e) {
+    console.error("[Stripchat bio]", usuario, "página do perfil falhou:", e.message);
+  }
+  return null;
+}
+
+// Extrai a bio da página pública do perfil (HTML).
+async function fetchBioHtml(usuario) {
+  const resposta = await fetch("https://stripchat.com/" + encodeURIComponent(usuario), {
+    headers: {
+      "User-Agent": UA,
+      Accept: "text/html,application/xhtml+xml",
+      Referer: "https://br.stripchat.com/men/"
+    },
+    signal: AbortSignal.timeout(25000)
+  });
+  if (!resposta.ok) throw new Error("HTTP " + resposta.status + " na página do perfil");
+  const html = await resposta.text();
+  const marcador = "window.__PRELOADED_STATE__ = ";
+  let i = html.indexOf(marcador);
+  if (i < 0) return null;
+  i += marcador.length;
+  while (i < html.length && html[i] !== "{") i++;
+  // JSON por chaves balanceadas, respeitando strings e escapes.
+  let profundidade = 0, emString = false, escape = false;
+  for (let j = i; j < html.length; j++) {
+    const c = html[j];
+    if (emString) {
+      if (escape) escape = false;
+      else if (c === "\\") escape = true;
+      else if (c === '"') emString = false;
+    } else if (c === '"') emString = true;
+    else if (c === "{") profundidade++;
+    else if (c === "}") {
+      profundidade--;
+      if (profundidade === 0) {
+        return acharModeloNoEstado(JSON.parse(html.slice(i, j + 1)), usuario);
+      }
+    }
+  }
+  return null;
+}
+
+// Procura o objeto do modelo no estado da página (viewCam.model):
+// tem o username e idade ou atividades públicas.
+function acharModeloNoEstado(no, usuario) {
+  if (!no || typeof no !== "object") return null;
+  if (
+    typeof no.username === "string" &&
+    no.username.toLowerCase() === usuario.toLowerCase() &&
+    (no.age || no.publicActivities)
+  ) return no;
+  for (const valor of Object.values(no)) {
+    const achado = acharModeloNoEstado(valor, usuario);
+    if (achado) return achado;
+  }
+  return null;
+}
+
+// Descrição da tela de detalhes: país, espectadores e a bio.
+function descricaoBio(modelo, bio) {
+  const linhas = [];
+  const linha1 = [];
+  if (modelo?.country) linha1.push(modelo.country);
+  else if (bio?.country) linha1.push(String(bio.country).toUpperCase());
+  if (modelo?.viewers > 0) linha1.push(modelo.viewers.toLocaleString("pt-BR") + " espectadores");
+  if (modelo?.isHd) linha1.push("HD");
+  if (modelo?.isMobile) linha1.push("Mobile");
+  if (modelo?.isVr) linha1.push("VR");
+  if (bio?.favoritedCount) linha1.push(Number(bio.favoritedCount).toLocaleString("pt-BR") + " favoritos");
+  // Modelo fora da lista (ex.: offline): o /cam diz o status.
+  if (!modelo && bio?.status && String(bio.status).toLowerCase() !== "public") {
+    linha1.push({ off: "Offline", private: "Privado", group: "Show em grupo" }[String(bio.status).toLowerCase()] || "Offline");
+  }
+  if (linha1.length) linhas.push(linha1.join(" · "));
+  const linha2 = [];
+  if (bio?.age) linha2.push("Idade: " + bio.age);
+  const idiomas = idiomasTexto(bio?.languages);
+  if (idiomas) linha2.push("Idiomas: " + idiomas);
+  const interessa = rotulo(INTERESTED_IN, bio?.interestedIn);
+  if (interessa) linha2.push("Interessa-se por: " + interessa);
+  if (linha2.length) linhas.push(linha2.join(" · "));
+  const linha3 = [];
+  const corpo = rotulo(BODY_TYPE, bio?.bodyType);
+  if (corpo) linha3.push("Corpo: " + corpo);
+  const etnia = rotulo(ETHNICITY, bio?.ethnicity);
+  if (etnia) linha3.push("Etnia: " + etnia);
+  const cabelo = rotulo(HAIR_COLOR, bio?.hairColor);
+  if (cabelo) linha3.push("Cabelo: " + cabelo);
+  const olhos = rotulo(EYE_COLOR, bio?.eyeColor);
+  if (olhos) linha3.push("Olhos: " + olhos);
+  if (bio?.city) linha3.push("Cidade: " + bio.city);
+  if (linha3.length) linhas.push(linha3.join(" · "));
+  const interesses = listaRotulos(bio?.interests, INTERESTS);
+  if (interesses) linhas.push("Interesses: " + interesses);
+  const atividades = listaRotulos(bio?.publicActivities, ACTIVITIES);
+  if (atividades) linhas.push("Faz: " + atividades);
+  if (bio?.description) linhas.push(bio.description);
+  if (modelo?.title) linhas.push(modelo.title);
+  return linhas.length ? linhas.join("\n") : "Transmissão ao vivo";
+}
 
 // v1.3.3 style: prefere URL direta da API; proxy só como fallback
 function thumb(usuario, previewUrl) {
@@ -38,7 +276,7 @@ async function getJson(url) {
     headers: {
       "User-Agent": UA,
       Accept: "application/json",
-      Referer: "https://br.stripchat.com/men/brazilian",
+      Referer: "https://br.stripchat.com/men/",
       Origin: "https://stripchat.com"
     },
     signal: AbortSignal.timeout(25000)
@@ -56,7 +294,8 @@ let cache = {
   data: []
 };
 
-// Lista masculina original, com o filtro Brasil aplicado permanentemente.
+// Lista masculina do site inteiro (https://stripchat.com/men/), sem filtro de país.
+// O país é filtrado depois, pelo extra "genre" do catálogo.
 async function listarOnline() {
   if (Date.now() - cache.t < CACHE_MS && cache.data.length) return cache.data;
   const vistos = new Map();
@@ -70,14 +309,15 @@ async function listarOnline() {
     const models = Array.isArray(data?.models) ? data.models : [];
     for (const m of models) {
       const username = String(m.username || "").trim();
-      const country = String(m.country || m.countryCode || "").toLowerCase();
+      const countryCode = String(m.country || m.countryCode || "").toLowerCase();
       const status = String(m.status || "").toLowerCase();
-      if (!username || country !== "br" || vistos.has(username)) continue;
+      if (!username || vistos.has(username)) continue;
       if (!["public", "groupshow", "group"].includes(status)) continue;
       vistos.set(username, {
         username, id: m.id || m.streamName,
         streamName: m.streamName || (m.id ? String(m.id) : null),
-        country, status, viewers: Number(m.viewersCount) || 0,
+        countryCode, country: COUNTRY_BY_CODE.get(countryCode) || (countryCode ? countryCode.toUpperCase() : ""),
+        status, viewers: Number(m.viewersCount) || 0,
         isHd: !!m.isHd, isMobile: !!m.isMobile, isVr: !!m.isVr,
         preview: m.previewUrlThumbBig || m.previewUrlThumbSmall || m.previewUrl || m.avatarUrl || "",
         title: m.groupShowTopic || ""
@@ -87,13 +327,22 @@ async function listarOnline() {
   }
   const lista = [...vistos.values()].sort((a,b) => b.viewers - a.viewers);
   cache = {t: Date.now(), data: lista};
-  console.log("[Stripchat]", lista.length, "câmeras do Brasil");
+  console.log("[Stripchat]", lista.length, "câmeras de todos os países");
   return lista;
 }
 
 builder.defineCatalogHandler(async function ({ extra }) {
   try {
     let usuarios = await listarOnline();
+
+    // Gênero = país, região ou "Indefinido", no Stremio. Sem seleção, mostra tudo.
+    if (extra?.genre) {
+      const filtro = genreFilter(extra.genre);
+      if (!filtro) return { metas: [] };
+      if (filtro.type === "country") usuarios = usuarios.filter((u) => u.countryCode === filtro.code);
+      else if (filtro.type === "region") usuarios = usuarios.filter((u) => filtro.codes.includes(u.countryCode));
+      else usuarios = usuarios.filter((u) => !u.countryCode);
+    }
 
     // Busca por nome
     if (extra?.search) {
@@ -111,8 +360,8 @@ builder.defineCatalogHandler(async function ({ extra }) {
 
     const metas = usuarios.slice(skip, skip + 100).map(function (u) {
       const descParts = [];
+      if (u.country) descParts.push(u.country);
       if (u.viewers > 0) descParts.push(u.viewers + " espectadores");
-      if (u.country) descParts.push(u.country.toUpperCase());
       if (u.isHd) descParts.push("HD");
       if (u.isMobile) descParts.push("Mobile");
       if (u.isVr) descParts.push("VR");
@@ -169,42 +418,17 @@ builder.defineMetaHandler(async function ({ id }) {
 
   let imageUrl = thumb(usuario, modelo?.preview);
 
-  // Só consulta os detalhes da câmera se não houver preview no catálogo.
-  if (!modelo?.preview) {
-    try {
-      const userData = await getJson(
-        "https://stripchat.com/api/front/users/user-ids/" +
-          encodeURIComponent(usuario)
-      );
-
-      if (userData?.id) {
-        const camData = await getJson(
-          "https://stripchat.com/api/front/v2/models/" +
-            userData.id +
-            "/cam"
-        );
-
-        const user =
-          camData?.user?.user ||
-          camData?.user ||
-          {};
-
-        const preview =
-          user.previewUrlThumbBig ||
-          user.previewUrlThumbSmall ||
-          user.previewUrl ||
-          user.avatarUrl ||
-          user.avatarUrlOriginal;
-
-        if (preview) {
-          imageUrl = thumb(usuario, preview);
-        }
-      }
-    } catch (erro) {
-      console.error(
-        "[Stripchat meta] Falha ao buscar preview:",
-        erro.message
-      );
+  // Bio (idade, idiomas, corpo, interesses...) + preview de reserva.
+  const bio = await fetchBio(usuario);
+  if (!modelo?.preview && bio) {
+    const preview =
+      bio.previewUrlThumbBig ||
+      bio.previewUrlThumbSmall ||
+      bio.previewUrl ||
+      bio.avatarUrl ||
+      bio.avatarUrlOriginal;
+    if (preview) {
+      imageUrl = thumb(usuario, preview);
     }
   }
 
@@ -218,9 +442,7 @@ builder.defineMetaHandler(async function ({ id }) {
       poster: imageUrl,
       background: imageUrl,
       posterShape: "landscape",
-      description: modelo
-        ? `${modelo.viewers || 0} espectadores · Brasil`
-        : "Transmissão ao vivo · Brasil",
+      description: descricaoBio(modelo, bio),
       behaviorHints: {
         isLive: true
       }
@@ -501,7 +723,7 @@ function decryptMediaPlaylistV2(body, pdkey) {
 
 const CDN_HEADERS = {
   "User-Agent": UA,
-  Referer: "https://br.stripchat.com/men/brazilian",
+  Referer: "https://br.stripchat.com/men/",
   Origin: "https://stripchat.com",
   Accept: "*/*"
 };
@@ -718,7 +940,7 @@ app.get("/imagem/:usuario.jpg", async function (req, res) {
         const imgRes = await fetch(url, {
           headers: {
             "User-Agent": UA,
-            Referer: "https://br.stripchat.com/men/brazilian",
+            Referer: "https://br.stripchat.com/men/",
             Accept: "image/*"
           },
           signal: AbortSignal.timeout(12000)
@@ -761,5 +983,5 @@ app.get("/imagem/:usuario.jpg", async function (req, res) {
 });
 
 
-return { ...handlers, router: app };
+return { ...handlers, router: app, genreOptions: GENRE_OPTIONS, countries: COUNTRIES, genreFilter };
 };
