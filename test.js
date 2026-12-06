@@ -74,7 +74,7 @@ global.fetch = async (url) => {
   const { manifest, handlers } = createAddon({ publicUrl: "https://gtv.example/" });
   Module._load = originalLoad;
   assert.equal(manifest.name, "G-TV");
-  assert.equal(manifest.version, "1.5.2");
+  assert.equal(manifest.version, "1.5.3");
   assert.equal(manifest.catalogs.length, 3);
   assert.equal(manifest.logo, "https://gtv.example/logo.png");
   const cam4Catalog = manifest.catalogs.find(c => c.id === "cam4");

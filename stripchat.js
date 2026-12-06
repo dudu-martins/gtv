@@ -782,7 +782,7 @@ app.get("/proxy/:usuario/media", async function (req, res) {
 
     const r = await fetch(target, {
       headers: CDN_HEADERS,
-      redirect: "error",
+      redirect: "follow",
       signal: AbortSignal.timeout(15000)
     });
 
@@ -791,6 +791,9 @@ app.get("/proxy/:usuario/media", async function (req, res) {
     }
 
     let body = await r.text();
+    if (!body.trimStart().startsWith("#EXTM3U")) {
+      return res.status(502).send("upstream not a playlist");
+    }
     const baseUrl = target.substring(0, target.lastIndexOf("/") + 1);
 
     // Tenta encontrar pdkey

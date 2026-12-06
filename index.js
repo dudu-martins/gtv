@@ -15,7 +15,7 @@ function createAddon({ publicUrl = process.env.PUBLIC_URL || "https://gtv-d1pm.o
     chaturbate: require("./chaturbate")(PUBLIC_URL)
   };
   const manifest = {
-    id: "community.gtv", version: "1.5.2", name: "G-TV",
+    id: "community.gtv", version: "1.5.3", name: "G-TV",
     description: "CAM4, Stripchat e Chaturbate (todos os países) · Câmeras masculinas · Conteúdo adulto 18+",
     logo: PUBLIC_URL + "/logo.png",
     resources: ["catalog", "meta", "stream"], types: ["tv"],
