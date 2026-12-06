@@ -243,7 +243,7 @@ Participação na integração dos dois addons, organização dos provedores, el
 
 Colaboração a partir da v1.1.0: catálogos globais com filtro de país, Chaturbate, bio dos modelos nos três catálogos, porte para Cloudflare Workers, testes ao vivo e apoio no diagnóstico e na correção dos problemas encontrados durante os testes.
 
-Os commits com participação do Marcos trazem o trailer `Co-authored-by: Marcos Magnus Martins`.
+Os commits com participação do Marcos trazem o trailer `Co-authored-by: Marcos Magnus Martins <365394215+marcos-magnus@users.noreply.github.com>`.
 
 O projeto foi desenvolvido de forma iterativa, com os testes e o feedback de Dudu Martins orientando os ajustes.
 
