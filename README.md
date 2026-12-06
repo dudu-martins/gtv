@@ -239,6 +239,10 @@ Idealização do G-TV, definição dos requisitos, fornecimento das implementaç
 
 Participação na integração dos dois addons, organização dos provedores, elaboração de código e documentação, além de apoio no diagnóstico e na correção dos problemas encontrados durante os testes.
 
+### Marcos — assistência de IA (Muse)
+
+Colaboração a partir da v1.1.0: catálogos globais com filtro de país, Chaturbate, bio dos modelos nos três catálogos, porte para Cloudflare Workers, testes ao vivo e apoio no diagnóstico e na correção dos problemas encontrados durante os testes.
+
 O projeto foi desenvolvido de forma iterativa, com os testes e o feedback de Dudu Martins orientando os ajustes.
 
 ## 📌 Aviso
