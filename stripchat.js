@@ -625,56 +625,6 @@ function extractMouflon(masterText) {
 }
 
 // Decripta uma media playlist (substitui tokens criptografados)
-function decryptMediaPlaylist(body, pdkey) {
-  const lines = body.split("\n");
-  const out = [];
-  let lastDecoded = null;
-
-  for (const line of lines) {
-    const trimmed = line.trim();
-
-    if (trimmed.startsWith("#EXT-X-MOUFLON:URI:")) {
-      // Formato: #EXT-X-MOUFLON:URI:https://.../xxx_ENCODED_yyy.mp4
-      const uri = trimmed.slice("#EXT-X-MOUFLON:URI:".length);
-      try {
-        const parts = uri.split("_");
-        if (parts.length >= 2) {
-          const encodedPart = parts[parts.length - 2];
-          const reversed = encodedPart.split("").reverse().join("");
-          const decodedPart = mouflonDecode(reversed, pdkey);
-          if (decodedPart) {
-            const newUri = uri.replace(encodedPart, decodedPart);
-            // Pega só o path relativo final (como o StreaMonitor faz)
-            const pathParts = newUri.split("/");
-            lastDecoded = pathParts.slice(4).join("/") || newUri;
-            // Não emite a linha MOUFLON, só guarda o resultado
-            continue;
-          }
-        }
-      } catch (e) {}
-      // se falhar, ignora a linha MOUFLON
-      continue;
-    }
-
-    // Linha de segmento que normalmente é um placeholder
-    if (lastDecoded && !trimmed.startsWith("#") && trimmed.length > 0) {
-      // Substitui o placeholder pelo path decriptado
-      // Muitos casos o segmento vem como nome fixo; usamos o lastDecoded
-      if (trimmed.includes("media") || trimmed.endsWith(".mp4") || trimmed.endsWith(".ts") || !trimmed.startsWith("http")) {
-        out.push(lastDecoded.startsWith("http") ? lastDecoded : trimmed.replace(/[^/]+$/, lastDecoded.split("/").pop()));
-        // Melhor: se lastDecoded for path completo relativo ao host
-        // Vamos preferir construir URL absoluta se possível
-        lastDecoded = null;
-        continue;
-      }
-    }
-
-    out.push(line);
-  }
-
-  return out.join("\n");
-}
-
 // Versão mais robusta de decrypt (baseada no StreaMonitor)
 // Substitui o placeholder media.mp4 pela URL completa decriptada
 function decryptMediaPlaylistV2(body, pdkey) {
